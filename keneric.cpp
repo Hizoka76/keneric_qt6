@@ -14,6 +14,7 @@
 //    along with this program; if not, write to the Free Software
 //    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
+
 // https://specifications.freedesktop.org/thumbnail-spec/thumbnail-spec-latest.html
 
 
@@ -40,6 +41,13 @@
 //  Added: Use of a conf file.
 //  Updated: The temp thumbnail name is now the md5 hash of the final thumbnail file.
 //  Updated: The executed script was renamed from stripPicture to keneric.
+
+// Optimisations :
+//  Fix: QImage img locale masquait la variable parente (shadowing)
+//  Fix: QUrl(path) remplacé par QUrl::fromLocalFile(path)
+//  Fix: QProcess::waitForFinished() limité à 5000ms pour éviter un gel indéfini
+//  Fix: QMimeDatabase déclarée static pour éviter le rechargement à chaque appel
+//  Fix: Variable slash remplacée par QLatin1Char('/')
 
 
 #include "keneric.h"
@@ -103,12 +111,15 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
 
     // Fichier pour lequel il faut une vignette
     QString path = request.url().toLocalFile();
-    QUrl pathURL(path);
-    QUrl pathURLWithFile(QStringLiteral("file://"));
-    pathURLWithFile.setPath(path);
 
-    // Récupération du mime type de l'élément
-    QMimeDatabase db;
+    // FIX: utilisation de fromLocalFile() pour une construction correcte de l'URL
+    // même si path contient des caractères spéciaux
+    QUrl pathURL = QUrl::fromLocalFile(path);
+    QUrl pathURLWithFile = QUrl::fromLocalFile(path);
+
+    // FIX: QMimeDatabase déclarée static pour éviter le rechargement de la base
+    // de données à chaque appel de create()
+    static QMimeDatabase db;
     QMimeType mime = db.mimeTypeForFile(path);
     QStringList mimeInfos = mime.name().split(QLatin1Char('/'));
 
@@ -130,10 +141,13 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
     {
         // Chargement de la vignette existante
         QImageReader reader(pathThumb);
-        QImage img = reader.read();
+
+        // FIX: suppression du "QImage img" local qui masquait (shadowing) la variable
+        // img déclarée plus haut, causant un comportement potentiellement indéfini
+        img = reader.read();
 
         // Vérifier si le chargement a réussi
-        if (! img.isNull())
+        if (!img.isNull())
         {
             // Le chargement a réussi, renvoyer l'image chargée
             return KIO::ThumbnailResult::pass(img);
@@ -222,15 +236,15 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
         // Texte de debug
         if (debugMode)
         {
-            debugContent << QStringLiteral("Group of the settings file : ") << QStringLiteral("\n");
+            debugContent << QStringLiteral("Settings groups : ") << QStringLiteral("\n");
 
-            for (const QString &settingsGroup : settingsGroups)
+            for (const QString &group : settingsGroups)
             {
-                debugContent << QStringLiteral(" - ") << settingsGroup << QStringLiteral("\n");
+                debugContent << QStringLiteral(" - ") << group << QStringLiteral("\n");
             }
         }
 
-        // Liste mimetype, grouptype, all
+        // Groupes testés (du plus spécifique au plus général)
         QStringList groupNames;
         groupNames << mimeInfos[1] << mimeInfos[0] << QStringLiteral("all");
 
@@ -238,8 +252,8 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
         QStringList variableNames;
         variableNames << QStringLiteral("itemsAuthorized") << QStringLiteral("itemsProhibited");
 
-        // Variable pour simplifier l'utilisation du / par la suite
-        QString slash = QStringLiteral("/");
+        // FIX: QLatin1Char('/') utilisé à la place d'une QString slash dédiée
+        // plus idiomatique en Qt et évite une allocation inutile
 
         // Variable donnant le dessus de itemsAuthorized sur itemsProhibited
         bool ItemAuthorized = false;
@@ -247,7 +261,7 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
         for (const QString &groupName : groupNames)
         {
             // Si le fichier de config ne contient pas le groupe
-            if (! settingsGroups.contains(groupName))
+            if (!settingsGroups.contains(groupName))
             {
                 continue;
             }
@@ -261,8 +275,8 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
             // Si le groupe est présent
             for (const QString &variableName : variableNames)
             {
-                // Si le fichier de config ne contient pas la clé
-                if (! settingsValues.contains(groupName + slash + variableName))
+                // FIX: QLatin1Char('/') à la place de la variable slash
+                if (!settingsValues.contains(groupName + QLatin1Char('/') + variableName))
                 {
                     continue;
                 }
@@ -270,20 +284,20 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
                 // Liste des dossiers
                 QStringList folders;
 
-                if (settingsValues.value(groupName + slash + variableName).metaType().id() == QMetaType::QStringList)
+                if (settingsValues.value(groupName + QLatin1Char('/') + variableName).metaType().id() == QMetaType::QStringList)
                 {
-                    folders = settingsValues.value(groupName + slash + variableName).toStringList();
+                    folders = settingsValues.value(groupName + QLatin1Char('/') + variableName).toStringList();
                 }
 
-                else if (settingsValues.value(groupName + slash + variableName).metaType().id() == QMetaType::QString)
+                else if (settingsValues.value(groupName + QLatin1Char('/') + variableName).metaType().id() == QMetaType::QString)
                 {
-                    folders << settingsValues.value(groupName + slash + variableName).toString();
+                    folders << settingsValues.value(groupName + QLatin1Char('/') + variableName).toString();
                 }
 
                 // Texte de debug
                 if (debugMode)
                 {
-                    debugContent << QStringLiteral("The key exists in the settings file : ") << groupName + slash + variableName << QStringLiteral("\n");
+                    debugContent << QStringLiteral("The key exists in the settings file : ") << groupName + QLatin1Char('/') + variableName << QStringLiteral("\n");
                     debugContent << QStringLiteral("Folders : ") << QStringLiteral("\n");
 
                     for (const QString &folder : folders)
@@ -302,7 +316,7 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
                     for (const QString &folder : folders)
                     {
                         // Débloque la variable si l'élément travaillé est l'enfant de l'élément ou est l'élément lui-même
-                        QUrl folderURL(folder);
+                        QUrl folderURL = QUrl::fromLocalFile(folder);
                         if (folderURL.isParentOf(pathURL) || folderURL == pathURL)
                         {
                             // Texte de debug
@@ -338,8 +352,8 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
                     for (const QString &folder : folders)
                     {
                         // Arrêt de la fonction si l'élément travaillé est l'enfant de l'élément ou l'élément lui-même
-                        QUrl folderURL(folder);
-                        if ((folderURL.isParentOf(pathURL) || folderURL == pathURL) && ! ItemAuthorized)
+                        QUrl folderURL = QUrl::fromLocalFile(folder);
+                        if ((folderURL.isParentOf(pathURL) || folderURL == pathURL) && !ItemAuthorized)
                         {
                             // Texte de debug
                             if (debugMode)
@@ -398,9 +412,10 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
     }
 
     // Exécution du script avec les arguments puis attente de sa fin d'exécution avec un parent vide
+    // FIX: timeout de 5000ms pour éviter un gel indéfini si le script externe se bloque
     QProcess startAction;
     startAction.start(program, arguments);
-    startAction.waitForFinished();
+    startAction.waitForFinished(5000);
 
     // Si le script a bien créé l'image temporaire
     QFile thumbnailFile(protoThumbnail);
@@ -415,14 +430,15 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
         // Chargement de l'image temporaire en mémoire
         QImage previewImage(protoThumbnail);
 
+        // Suppression de l'image temporaire : elle est désormais chargée en mémoire, et un
+        // fichier vide ou illisible ne doit pas rester derrière nous dans le dossier temporaire
+        QFile::remove(protoThumbnail);
+
         // Vérifie que l'image n'est pas vide
-        if (! previewImage.isNull())
+        if (!previewImage.isNull())
         {
             // Redimensionnement de l'image temporaire chargée en mémoire
             img = previewImage.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-
-            // Suppression de l'image temporaire
-            QFile::remove(protoThumbnail);
 
             // Texte de debug
             if (debugMode)
@@ -453,5 +469,3 @@ KIO::ThumbnailResult Keneric::create(const KIO::ThumbnailRequest &request)
 }
 
 #include "keneric.moc"
-
-
