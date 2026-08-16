@@ -1,6 +1,8 @@
 #!/bin/bash
 
 ##############################
+## Version 0.3 - 2026/08/16 ##
+## Version 0.2 - 2026/03/03 ##
 ## Version 0.1 - 2023/12/02 ##
 ##############################
 # Affichage d'une image contenue dans les fichiers mkv avec mise en place d'un encadrement de couleur en fonction de la résolution de la vidéo.
@@ -23,9 +25,15 @@ else
         Resolution=($(LANG=C.UTF-8 mkvinfo "${FullName}" | sed -n "/+ Pixel width:.*/ s/.* //p"))
 
         # Si c'est de la 3D malgré l'extension
-        if LANG=C.UTF-8 mkvinfo "${FullName}" | grep -q "Stereo mode"
+        if LANG=C.UTF-8 mkvinfo "${FullName}" | grep -qi "Stereo mode"
         then
             BorderColor="purple"
+
+        # Si aucune résolution n'a été trouvée (mkv sans piste vidéo, fichier illisible),
+        # on conserve la couleur par défaut plutôt que de comparer une valeur vide
+        elif [[ ! ${Resolution[0]} ]]
+        then
+            LogFileMessage "No pixel width found, default border color kept."
 
         # Si c'est de la 4K
         elif (( ${Resolution[0]} >= 2200 ))
@@ -52,7 +60,12 @@ if Dependencies jq mkvmerge mkvextract
 then
     # Récupération de la liste des fichiers joints
     mapfile -td 'µ' jsonValues < <(mkvmerge -J "${FullName}" | jq -r '.attachments | to_entries|map("\(.value)µ")|.[]')
-    unset jsonValues["-1"]
+    # Suppression du dernier élément, vide, créé par le séparateur
+    # (rien à retirer si le mkv ne contient aucune pièce jointe)
+    if (( ${#jsonValues[@]} ))
+    then
+        unset 'jsonValues[-1]'
+    fi
 
     # Boucle recherchant certaines images
     for FichierJoint in "${jsonValues[@]}"
@@ -74,35 +87,49 @@ then
             # Si le fichier a un nom spécifique de cover, il sera utilisé
             if [[ "${Name,,}" == +(cover|front|dvd).* ]]
             then
-                ImageList=("${Id}:/tmp/${Name}")
+                ImageList=("${Id}:/tmp/${Thumb}.${Name##*.}")
                 break
 
             # Dans les autres cas, on le conserve et on continue à la recherche d'un cover
             else
-                ImageList+=("${Id}:/tmp/${Name}")
+                ImageList+=("${Id}:/tmp/${Thumb}.${Name##*.}")
             fi
         fi
     done
 
+    LogFileMessage "ImageList : ${ImageList[*]}"
+
     # Utilisation de la 1ere image trouvée (cover ou 1ere si pas cover)
     if [[ ${ImageList[0]} ]]
     then
-        LogFileMessage "ImageList[0] : ${ImageList[0]}"
+        ImageId=${ImageList[0]%%:*}
+        ImageURL="${ImageList[0]#*:}"
+
+        LogFileMessage "ImageId : ${ImageId}"
+        LogFileMessage "ImageURL : ${ImageURL}"
 
         # Extraction de l'image
-        mkvextract attachments "${FullName}" ${ImageList[0]%%:*}:"${ImageList[0]#*:}" |& LogFileMessage
+        mkvextract attachments "${FullName}" ${ImageId}:"${ImageURL}" |& LogFileMessage
+
+        # Si l'image n'existe pas
+        if [[ ! -e "${ImageURL}" ]]
+        then
+            LogFileMessage "L'image n'existe pas !"
+            ThumbCreated=0
+            exit
+        fi
 
         # Resize de l'image avec ajout d'une bordure grâce à convert
         if Dependencies convert:imagemagick
         then
-            convert -resize "512x512>" -bordercolor ${BorderColor} -border 5 "${ImageList[0]#*:}" "${ExportPicture}" |& LogFileMessage
+            convert -resize "512x512>" -bordercolor ${BorderColor} -border 5 "${ImageURL}" "${ExportPicture}" |& LogFileMessage
 
             # Suppression de l'image extraite
-            rm "${ImageList[0]#*:}" |& LogFileMessage
+            rm "${ImageURL}" |& LogFileMessage
 
         # Sinon, c'est un simple renommage de fichier sans encadrement
         else
-            mv "${ImageList[0]#*:}" "${ExportPicture}" |& LogFileMessage
+            mv "${ImageURL}" "${ExportPicture}" |& LogFileMessage
         fi
 
         # Si une vignette a été créée, on l'indique
@@ -115,12 +142,28 @@ if ((! ThumbCreated )) && Dependencies ffmpegthumbnailer
 then
     LogFileMessage "ffmpegthumbnailer used."
 
+    # Fichier de travail propre au processus : évite qu'une autre instance de keneric
+    # traitant le même fichier ne tronque la vignette pendant qu'on la lit
+    TmpPicture="${ExportPicture}.$$.png"
+
     # Extraction d'une image avec ffmpegthumbnailer
-    ffmpegthumbnailer -s 256 -i "${FullName}" -o "${ExportPicture}" |& LogFileMessage
+    ffmpegthumbnailer -s 256 -i "${FullName}" -o "${TmpPicture}" |& LogFileMessage
 
     # Ajout d'une bordure si convert est disponible
-    Dependencies convert:imagemagick && convert -bordercolor ${BorderColor} -border 5 "${ExportPicture}" "${ExportPicture}" |& LogFileMessage
+    Dependencies convert:imagemagick && convert -bordercolor ${BorderColor} -border 5 "${TmpPicture}" "${TmpPicture}" |& LogFileMessage
 
-    # Si une vignette a été créée, on l'indique
+    # Publication atomique de la vignette, uniquement si elle a bien été produite
+    if [[ -s "${TmpPicture}" ]]
+    then
+        mv -f "${TmpPicture}" "${ExportPicture}" |& LogFileMessage
+
+    # Sinon, on ne laisse pas de fichier vide derrière nous
+    else
+        LogFileMessage "ffmpegthumbnailer produced no image."
+        rm -f "${TmpPicture}" |& LogFileMessage
+    fi
+
+    # Fin de la chaîne, même si rien n'a été produit : keneric-video-999-all relancerait
+    # ffmpegthumbnailer sur un fichier dont on sait déjà qu'il ne donne aucune image
     ThumbCreated=1
 fi

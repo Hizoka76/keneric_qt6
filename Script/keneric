@@ -3,6 +3,10 @@
 #############
 ## Version ##
 #############
+# v0.8 - 2026/08/16 :
+    # Sérialisation des instances concurrentes via un verrou flock posé sur le fichier source, avec réutilisation de la vignette déjà produite.
+    # EndOfScript ne laisse plus de vignette vide derrière lui.
+
 # v0.7 - 2023/12/16 :
     # Ajout de la fonction SearchInFolder.
     # Mise en place des source des scripts.
@@ -153,6 +157,14 @@ function LogFileMessage
 # Arrêt du script
 function EndOfScript
 {
+    # Une vignette vide est inexploitable et resterait dans le dossier temporaire :
+    # on ne la laisse pas derrière nous, quel que soit le script qui l'a produite
+    if [[ -e "${ExportPicture}" && ! -s "${ExportPicture}" ]]
+    then
+        LogFileMessage "Empty thumbnail removed."
+        rm -f "${ExportPicture}"
+    fi
+
     # Envoi des logs en une fois pour éviter les mélanges
     LogFileMessagesToReturn=$(printf "\n%s" "${LogFileMessages[@]}")
     echo -e "${LogFileMessagesToReturn:1}" &>> "${LogRedirection}"
@@ -211,6 +223,31 @@ then
 fi
 
 
+####################
+## Sérialisation  ##
+####################
+# Une même vignette peut être demandée par plusieurs instances en parallèle : les tailles
+# normal et large d'un même fichier partagent le même md5, donc le même ExportPicture.
+# Sans verrou, le travail est fait plusieurs fois et les instances se marchent dessus.
+
+# Le verrou est posé sur le fichier source lui-même : aucun fichier de verrou à créer ni à
+# nettoyer, et il est libéré automatiquement à la fermeture du descripteur en fin de script.
+if [[ -r "${FullName}" ]] && exec 9<"${FullName}"
+then
+    # Attente bornée : keneric.cpp arrête d'attendre le script à 5 s, mieux vaut travailler
+    # en double que de rendre une vignette vide
+    if flock -w 3 9
+    then
+        # Une instance concurrente vient de produire la vignette, on la réutilise
+        if [[ -s "${ExportPicture}" ]]
+        then
+            LogFileMessage "Thumbnail already produced by a concurrent instance, reused."
+            EndOfScript
+        fi
+    fi
+fi
+
+
 ######################################
 ## Chargement des scripts adéquates ##
 ######################################
@@ -225,10 +262,11 @@ SourceLoader "${MimeType//\//-}"
     # Ex : audio/ac3 => audio => Recherche des scripts nommés keneric-ac3-[0-9][0-9][0-9]-
 SourceLoader "${MimeType##*/}"
 
+# Pose problème ! genre le .deb est une application comme le propose matroska
 # Chargement des scripts en se basant sur le 1er élément du MimeType
     # Ex : video/x-matroska => video => Recherche des scripts nommés keneric-video-[0-9][0-9][0-9]-
     # Ex : audio/ac3 => audio => Recherche des scripts nommés keneric-audio-[0-9][0-9][0-9]-
-SourceLoader "${MimeType%%/*}"
+# SourceLoader "${MimeType%%/*}"
 
 # Récapitulatif de l'ordre d'exécution :
     # script-video-x-matroska-[0-9][0-9][0-9]-

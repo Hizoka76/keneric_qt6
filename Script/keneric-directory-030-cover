@@ -1,6 +1,7 @@
 #!/bin/bash
 
 ##############################
+## Version 0.2 - 2026/03/03 ##
 ## Version 0.1 - 2023/12/02 ##
 ##############################
 # Reprise du dossier du thème et fusion avec un fichier de type folder|front|cover|icon
@@ -90,6 +91,8 @@ then
     then
         LogFileMessage "Thumbnail creation..."
 
+        ThumbTmp="/tmp/${Thumb}.png"
+
         # Création de la vignette
         # -resize "212x124>" : La taille max de la sous image soit être de 212 * 124 pour qu'elle rentre bien dans l'icône de breeze
         # -bordercolor black -border 1 : Ajout d'un cadre noir pour le style
@@ -99,21 +102,21 @@ then
         # Il ne faut pas aplatir les images ayant un canal alpha avec colors
         [[ $(identify -format '%A' "${Image}") == "False" ]] && Arg="-bordercolor black -border 1 -colors 96"
 
-        convert -resize "212x124>" ${Arg} "${Image}" "/tmp/thumb_icon.png" |& LogFileMessage
+        convert -resize "212x124>" ${Arg} "${Image}" "${ThumbTmp}" |& LogFileMessage
 
-        if [[ -f "/tmp/thumb_icon.png" ]]
+        if [[ -f "${ThumbTmp}" ]]
         then
             # Calcul l'emplacement de la sous image
-            ImageSize=$(identify -format "%wx%h" "/tmp/thumb_icon.png")
+            ImageSize=$(identify -format "%wx%h" "${ThumbTmp}")
             DirectorySize=$(identify -format "%wx%h" "/tmp/directory_icon.png")
             w=$(( (${DirectorySize%x*} - ${ImageSize%x*}) / 2 ))
             h=$(( (${DirectorySize#*x} - ${ImageSize#*x}) / 2 + 30 )) # Décalage de 30px pour bien le placer
 
             # Empilement des 2 images
-            composite -compose src-over "/tmp/thumb_icon.png" "/tmp/directory_icon.png" -geometry +${w}+${h} -format png "${ExportPicture}" |& LogFileMessage
+            composite -compose src-over "${ThumbTmp}" "/tmp/directory_icon.png" -geometry +${w}+${h} -format png "${ExportPicture}" |& LogFileMessage
 
             # Suppression de l'image
-            rm "/tmp/thumb_icon.png" |& LogFileMessage
+            rm "${ThumbTmp}" |& LogFileMessage
 
             # Si une vignette a été créée, on l'indique
             ThumbCreated=1
