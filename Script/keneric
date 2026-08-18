@@ -3,6 +3,10 @@
 #############
 ## Version ##
 #############
+# v0.9 - 2026/08/17 :
+    # Les scripts de dispatch sont rangés par passe dans FullTypes/, SubTypes/ et Types/, le code partagé dans Shared/.
+    # Le préfixe keneric- disparaît du nom des scripts, le dossier le rend redondant.
+
 # v0.8 - 2026/08/16 :
     # Sérialisation des instances concurrentes via un verrou flock posé sur le fichier source, avec réutilisation de la vignette déjà produite.
     # EndOfScript ne laisse plus de vignette vide derrière lui.
@@ -115,11 +119,15 @@ function SearchInFolder
 # Fonction de chargement des sources
 function SourceLoader
 {
-    # $1 : Base de nom des scripts, ex : folder, video
+    # $1 : Base de nom des scripts, ex : directory, video
+    # $2 : Dossier de la passe : FullTypes, SubTypes ou Types
     (( ThumbCreated )) && EndOfScript
 
-    # Recherche tous les scripts de type keneric-$1- et les tri par nom ce qui permet de définir un ordre de priorité dans les scripts
-    mapfile -td '' KenericScripts < <(find "${ExecFolder}" -mindepth 1 -maxdepth 1 -iname "keneric-${1}-[0-9][0-9][0-9]-*" -print0 | sort -uz)
+    # Le dossier peut être absent : chaque script est un paquet indépendant
+    [[ ! -d "${ExecFolder}/${2}" ]] && return 0
+
+    # Recherche tous les scripts de type $1- et les tri par nom ce qui permet de définir un ordre de priorité dans les scripts
+    mapfile -td '' KenericScripts < <(find "${ExecFolder}/${2}" -mindepth 1 -maxdepth 1 -type f -iname "${1}-[0-9][0-9][0-9]-*" -print0 | sort -uz)
 
     # Chargement de chaque script
     for KenericScript in "${KenericScripts[@]}"
@@ -211,6 +219,18 @@ LogFileMessage "\$2 / MimeType: ${MimeType}"
 LogFileMessage "\$3 / ExportPicture: ${ExportPicture}"
 LogFileMessage "Thumb: ${Thumb}"
 
+########################
+## Scripts orphelins  ##
+########################
+# Depuis la v0.9 les scripts vivent dans FullTypes/, SubTypes/ ou Types/ : ceux restés à la
+# racine ne sont plus chargés, on le signale plutôt que de les ignorer en silence.
+# Conditionné au log : en production keneric est appelé une fois par vignette.
+if (( ${LogEnabled:-0} ))
+then
+    mapfile -td '' RootScripts < <(find "${ExecFolder}" -mindepth 1 -maxdepth 1 -type f -iname "*-[0-9][0-9][0-9]-*" -print0 | sort -uz)
+    (( ${#RootScripts[@]} )) && LogFileMessage "Scripts ignored at root, move them into FullTypes/, SubTypes/ or Types/ : ${RootScripts[*]##*/}"
+fi
+
 
 ##################
 ## Vérification ##
@@ -252,26 +272,24 @@ fi
 ## Chargement des scripts adéquates ##
 ######################################
 # Chargement des scripts en se basant sur le MimeType
-    # Ex : video/x-matroska => video-x-matroska => Recherche des scripts nommés keneric-video-x-matroska-[0-9][0-9][0-9]-
-    # Ex : audio/ac3 => audio-ac3 => Recherche des scripts nommés keneric-audio-ac3-[0-9][0-9][0-9]-
-
-SourceLoader "${MimeType//\//-}"
+    # Ex : video/x-matroska => video-x-matroska => Recherche des scripts nommés video-x-matroska-[0-9][0-9][0-9]-
+    # Ex : audio/ac3 => audio-ac3 => Recherche des scripts nommés audio-ac3-[0-9][0-9][0-9]-
+SourceLoader "${MimeType//\//-}" "FullTypes"
 
 # Chargement des scripts en se basant sur le 2e élément du MimeType
-    # Ex : video/x-matroska => x-matroska => Recherche des scripts nommés keneric-x-matroska-[0-9][0-9][0-9]-
-    # Ex : audio/ac3 => audio => Recherche des scripts nommés keneric-ac3-[0-9][0-9][0-9]-
-SourceLoader "${MimeType##*/}"
+    # Ex : video/x-matroska => x-matroska => Recherche des scripts nommés x-matroska-[0-9][0-9][0-9]-
+    # Ex : audio/ac3 => audio => Recherche des scripts nommés ac3-[0-9][0-9][0-9]-
+SourceLoader "${MimeType##*/}" "SubTypes"
 
-# Pose problème ! genre le .deb est une application comme le propose matroska
 # Chargement des scripts en se basant sur le 1er élément du MimeType
-    # Ex : video/x-matroska => video => Recherche des scripts nommés keneric-video-[0-9][0-9][0-9]-
-    # Ex : audio/ac3 => audio => Recherche des scripts nommés keneric-audio-[0-9][0-9][0-9]-
-# SourceLoader "${MimeType%%/*}"
+    # Ex : video/x-matroska => video => Recherche des scripts nommés video-[0-9][0-9][0-9]-
+    # Ex : audio/ac3 => audio => Recherche des scripts nommés audio-[0-9][0-9][0-9]-
+SourceLoader "${MimeType%%/*}" "Types"
 
-# Récapitulatif de l'ordre d'exécution :
-    # script-video-x-matroska-[0-9][0-9][0-9]-
-        # script-x-matroska-[0-9][0-9][0-9]-
-            # script-video-[0-9][0-9][0-9]-
+# Récapitulatif de l'ordre d'exécution (exemple avec video/x-matroska) :
+    # 1. FullTypes/video-x-matroska-[0-9][0-9][0-9]-*
+        # 2. SubTypes/x-matroska-[0-9][0-9][0-9]-*
+            # 3. Types/video-[0-9][0-9][0-9]-*
 
 # Fin du script
 EndOfScript
@@ -297,9 +315,17 @@ EndOfScript
 #
 # Toujours déclarer les variables (avec leurs valeurs par défaut) avant de les tester afin d'éviter qu'un précédent script ait créés des variables de même nom.
 #
-# Un script n'ayant pas créé la vignette ne doit pas faire de return ou d'exit.
+# Un script peut faire un return : cela signifie « fin de ce script », SourceLoader reprend et poursuit sa boucle.
+# En revanche un script ne doit jamais faire d'exit : cela terminerait keneric en sautant EndOfScript, donc en perdant
+# les messages de log accumulés et le nettoyage de la vignette vide.
 # Un script ayant créé la vignette doit l'avoir exporté vers $ExportPicture et faire un ThumbCreated=1 afin de terminer le script keneric.
 #
 # Il n'est pas obligatoire que les scripts soient exécutables.
 #
 # Les noms des scripts sont importants car avant d'être chargés, ils sont triés par leur nom, ce qui crée un ordre d'exécution des scripts.
+#
+# Les scripts sont rangés par passe : FullTypes/ (mimetype complet), SubTypes/ (2e partie du mimetype), Types/ (1re partie).
+# Le préfixe keneric- n'est plus utilisé, le dossier le rend redondant. Le nom reste de la forme jeton-NNN-nom.
+# Un script placé ailleurs que dans le dossier de sa passe n'est pas chargé.
+# Shared/ contient le code partagé par plusieurs passes, il n'est jamais parcouru : on y accède par source "${ExecFolder}/Shared/nom".
+#     Un return dans un script de Shared/ rend la main au script appelant, pas à SourceLoader : ne rien placer après le source.
