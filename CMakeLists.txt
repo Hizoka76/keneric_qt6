@@ -51,13 +51,22 @@ install(FILES keneric.png
         DESTINATION /usr/share/icons/hicolor/256x256/apps/)
 
 # Installation de keneric et ses scripts
+# Les scripts de dispatch (FullTypes/, SubTypes/, Types/, Shared/) sont sourcés par
+# keneric, ils n'ont pas besoin du bit d'exécution.
 install(DIRECTORY Script/
         DESTINATION /usr/share/keneric
         FILES_MATCHING PATTERN "*")
 
-# Installation des scripts des services
+# keneric est le point d'entrée : lui seul doit être exécutable (PROGRAMS = 755)
+install(PROGRAMS Script/keneric
+        DESTINATION /usr/share/keneric)
+
+# Installation des scripts des services, en 755
 install(DIRECTORY Services/Scripts/
         DESTINATION /usr/local/bin
+        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+                         GROUP_READ GROUP_EXECUTE
+                         WORLD_READ WORLD_EXECUTE
         FILES_MATCHING PATTERN "*")
 
 # Installation des menu services
@@ -75,14 +84,8 @@ install(DIRECTORY docs/
         FILES_MATCHING PATTERN "*.pdf")
 
 # Création du lien keneric dans /usr/local/bin
-install(CODE "execute_process(COMMAND ln -sf /usr/share/keneric/keneric /usr/local/bin/keneric)")
-
-# Mode execution des fichiers
-install(CODE "execute_process(COMMAND chmod +x /usr/share/keneric/keneric)")
-install(CODE "execute_process(COMMAND chmod +x /usr/local/bin/keneric-custom-icon)")
-install(CODE "execute_process(COMMAND chmod +x /usr/local/bin/keneric-delete-custom-icon)")
-install(CODE "execute_process(COMMAND chmod +x /usr/local/bin/keneric-hash-file)")
-install(CODE "execute_process(COMMAND chmod +x /usr/local/bin/keneric-recursive-remove-thumbnails)")
-install(CODE "execute_process(COMMAND chmod +x /usr/local/bin/keneric-remove-thumbnails)")
+# file(CREATE_LINK) respecte DESTDIR : le lien atterrit dans la fausse racine lors de
+# la génération du paquet, et dans / lors d'un vrai make install.
+install(CODE "file(CREATE_LINK /usr/share/keneric/keneric \"\$ENV{DESTDIR}/usr/local/bin/keneric\" SYMBOLIC)")
 
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES FATAL_ON_MISSING_REQUIRED_PACKAGES)

@@ -46,7 +46,7 @@ Déplacer le fichier **keneric.so** dans le dossier **/usr/lib/x86_64-linux-gnu/
 ### Activation :
 Une fois le fichier **keneric.so** installé, cela ajoute une ligne (dont le texte est défini dans le fichier **kenericthumbnail.json**) dans **Dolphin** :
 
-![Image de configuration de keneric dans Dolphin](/readme_img/EnableKenericInDolphinFr.png)
+![Image de configuration de keneric dans Dolphin](readme_img/EnableKenericInDolphinFr.png)
 
 Attention à désactiver les potentiels autres générateurs de vignettes qui pourraient entrer en concurrence.
 
@@ -148,7 +148,7 @@ Move file **keneric.so** to folder **/usr/lib/x86_64-linux-gnu/qt6/plugins/kf6/t
 ### Activation:
 Once the **keneric.so** file is installed, this adds a line (whose text is defined in the **kenericthumbnail.json** file) to **Dolphin**:
 
-![keneric configuration image in Dolphin](/readme_img/EnableKenericInDolphinEn.png)
+![keneric configuration image in Dolphin](readme_img/EnableKenericInDolphinEn.png)
 
 Be careful to deactivate any other thumbnail generators that may compete with you.
 

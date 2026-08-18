@@ -17,41 +17,41 @@ Pour les fichiers matroska (mkv) :
 ### Fonctionnement :
 Tous les scripts doivent être dans un dossier du path : `echo $PATH`
 
-Les sous-scripts doivent être nommés en se basant sur le mimetype qu'ils traitent afin d'être correctement sourcés :
+Les scripts sont rangés par passe de chargement. Le dossier détermine quand le script est
+chargé, le début du nom détermine à quel mimetype il s'applique :
 
- - Avec un sous-script traitant les **video/x-matroska** : keneric-video-x-matroska-[0-9][0-9][0-9]-nom_script
- - Avec un sous-script traitant les **x-matroska** : keneric-x-matroska-[0-9][0-9][0-9]-nom_script
- - Avec un sous-script traitant les **video** : keneric-video-[0-9][0-9][0-9]-nom_script
+| Dossier | Jeton attendu dans le nom | Exemple |
+|---|---|---|
+| `FullTypes/` | mimetype complet, `/` remplacé par `-` | `FullTypes/video-x-matroska-010-mkv-cover` |
+| `SubTypes/` | 2ᵉ partie du mimetype | `SubTypes/x-matroska-010-mkv-cover` |
+| `Types/` | 1ʳᵉ partie du mimetype | `Types/video-999-all` |
+| `Shared/` | aucune convention | `Shared/mkv-cover` |
 
-Ils seront chargés dans l'ordre de la 1ere partie du mimetype puis par ci-dessus puis par nom, d'où l'intérêt des [0-9][0-9][0-9] qui permettent de les prioriser.
+Les dossiers sont chargés dans l'ordre `FullTypes`, `SubTypes`, `Types`.
 
-#### Ordre théorique :
-Donc, pour un fichier avec un mimetype **video/x-matroska** :
+**Un script placé ailleurs que dans le dossier de sa passe n'est pas chargé.** En particulier,
+un script laissé à la racine `/usr/share/keneric` est ignoré ; activez le log pour en être
+averti.
 
- - Keneric recherche des sous-scripts commençants par **keneric-video-x-matroska**.
-    - S'il y en a : keneric-video-x-matroska-**001**-mkv-cover sera chargé avant keneric-video-x-matroska-**010**-mkv-other.
-    - Si un sous-script crée la vignette attendue, le script s’arrêtera.
-    
- - Si la vignette n'est toujours pas créée, keneric recherche des sous-scripts commençants par **keneric-x-matroska**.
-    - S'il y en a : keneric-x-matroska-**001**-mkv-cover sera chargé avant keneric-x-matroska-**010**-mkv-other.
-    - Si un sous-script crée la vignette attendue, le script s’arrêtera.
-    
- - Si la vignette n'est toujours pas créée, keneric recherche des sous-scripts commençants par **keneric-video**.
-    - S'il y en a : keneric-video-**001**-mkv-cover sera chargé avant keneric-video-**010**-mkv-other.
-    - Si un sous-script crée la vignette attendue, le script s’arrêtera.
+`Shared/` contient du code partagé par plusieurs passes. Il n'est jamais parcouru : on y accède
+par `source "${ExecFolder}/Shared/nom"` depuis un script de passe. Attention, un `return` dans
+un script de `Shared/` rend la main au script appelant, pas à keneric : ne placez rien après le
+`source`.
 
 #### Ordre concret :
 Dans les sous scripts proposés pour la gestion des dossiers, l'ordre sera donc :
 
- - keneric-directory-001-nokeneric : Recherche un fichier noKeneric dans le dossier.
- - keneric-directory-010-disk : Recherche un fichier disk dans le dossier.
- - keneric-directory-020-full : Recherche un fichier full dans le dossier.
- - keneric-directory-030-cover : Recherche un fichier cover dans le dossier.
+ - SubTypes/directory-001-nokeneric : Recherche un fichier noKeneric dans le dossier.
+ - SubTypes/directory-010-disk : Recherche un fichier disk dans le dossier.
+ - SubTypes/directory-020-full : Recherche un fichier full dans le dossier.
+ - SubTypes/directory-030-cover : Recherche un fichier cover dans le dossier.
 
 Dans le cas des fichiers matroska (mkv) :
 
- - keneric-x-matroska-010-mkv-cover : Traitement spécifique aux fichiers mkv.
- - keneric-video-999-all : Traitement pour toutes les vidéos.
+ - SubTypes/x-matroska-010-mkv-cover : Traitement des mkv identifiés par leur mimetype.
+ - Types/application-010-mkv-cover : Traitement des mkv servis en application/*, vérifiés par leur signature EBML.
+ - Shared/mkv-cover : Traitement mkv commun aux deux précédents.
+ - Types/video-999-all : Traitement pour toutes les vidéos.
 
 ### Fonctionnement des sous-scripts :
 Ils peuvent utiliser les fonctions partagées suivantes :
@@ -73,7 +73,9 @@ Ils peuvent utiliser les variables globales :
 
 Toujours déclarer les variables (avec leurs valeurs par défaut) avant de les tester afin d'éviter qu'un précédent sous-script ait créé des variables portant le même nom.
 
-Un sous-script ne doit pas faire de return ou d'exit.
+Un `return` est autorisé : il signifie la fin de ce script, avec retour à l'appelant. C'est
+`exit` qui est interdit, car il termine keneric en sautant `EndOfScript`, donc en perdant les
+messages de log et le nettoyage de la vignette vide.
 Un sous-script ayant créé la vignette doit l'avoir exportée vers **${ExportPicture}** et faire un **ThumbCreated=1** afin de terminer le script keneric.
 
 ## English version:
@@ -94,41 +96,40 @@ For matroska files (mkv) :
 ### Introducing :
 All scripts must be in a path folder: `echo $PATH`
 
-Sub-scripts must be named according to the mimetype they process, in order to be correctly sourced:
+Scripts are sorted by loading pass. The folder decides when the script is loaded, the start of
+the name decides which mimetype it applies to:
 
- - With sub-script processing **video/x-matroska**: keneric-video-x-matroska-[0-9][0-9][0-9]-script_name
- - With sub-script processing **x-matroska**: keneric-x-matroska-[0-9][0-9][0-9]-script_name
- - With sub-script processing **video**: keneric-video-[0-9][0-9][0-9]-script_name
+| Folder | Token expected in the name | Example |
+|---|---|---|
+| `FullTypes/` | full mimetype, `/` replaced by `-` | `FullTypes/video-x-matroska-010-mkv-cover` |
+| `SubTypes/` | 2nd part of the mimetype | `SubTypes/x-matroska-010-mkv-cover` |
+| `Types/` | 1st part of the mimetype | `Types/video-999-all` |
+| `Shared/` | no convention | `Shared/mkv-cover` |
 
-They will be loaded in the above order, then by name, which is why [0-9][0-9][0-9] is useful for prioritizing them.
+Folders are loaded in the order `FullTypes`, `SubTypes`, `Types`.
 
-#### Theoric order :
-So, for a file with mimetype video/x-matroska :
+**A script placed outside the folder of its pass is not loaded.** In particular, a script left
+in the root `/usr/share/keneric` is ignored; enable the log to be warned about it.
 
- - Keneric searches for sub-scripts starting with **keneric-video-x-matroska**.
-    - If there are any: keneric-video-x-matroska-**001**-mkv-cover will be loaded before keneric-video-x-matroska-**010**-mkv-other.
-    - If a sub-script creates the expected thumbnail, the script will stop.
-    
- - If the thumbnail is still not created, keneric searches for sub-scripts starting with **keneric-x-matroska**.
-    - If there are any, keneric-x-matroska-**001**-mkv-cover will be loaded before keneric-x-matroska-**010**-mkv-other.
-    - If a sub-script creates the expected thumbnail, the script will stop.
-    
- - If the thumbnail is still not created, keneric searches for sub-scripts starting with **keneric-video**.
-    - If there are any, keneric-video-**001**-mkv-cover will be loaded before keneric-video-**010**-mkv-other.
-    - If a sub-script creates the expected thumbnail, the script will stop.
+`Shared/` holds code shared by several passes. It is never scanned: reach it with
+`source "${ExecFolder}/Shared/name"` from a pass script. Beware, a `return` in a `Shared/`
+script hands control back to the calling script, not to keneric: put nothing after the
+`source`.
 
 #### Realistic order :
 For example, in the sub-scripts proposed for folder management, the order will be:
 
- - keneric-directory-001-nokeneric: Searches for a noKeneric file in the folder.
- - keneric-directory-010-disk: Searches for a disk file in the folder.
- - keneric-directory-020-full: Search for a full file in the folder.
- - keneric-directory-030-cover: Searches for a cover file in the folder.
+ - SubTypes/directory-001-nokeneric: Searches for a noKeneric file in the folder.
+ - SubTypes/directory-010-disk: Searches for a disk file in the folder.
+ - SubTypes/directory-020-full: Search for a full file in the folder.
+ - SubTypes/directory-030-cover: Searches for a cover file in the folder.
 
 In the case of matroska (mkv) files:
 
- - keneric-x-matroska-010-mkv-cover: Processing specific to mkv files.
- - keneric-video-999-all: Processing for all videos.
+ - SubTypes/x-matroska-010-mkv-cover: Processing for mkv identified by their mimetype.
+ - Types/application-010-mkv-cover: Processing for mkv served as application/*, verified by their EBML signature.
+ - Shared/mkv-cover: mkv processing shared by the two above.
+ - Types/video-999-all: Processing for all videos.
 
 ### Sub-scripts explanation:
 They can use shared functions:
@@ -150,5 +151,7 @@ They can use the global variables :
 
 Always declare variables (with their default values) before testing them, to avoid a previous script having created variables with the same name.
 
-A script must not return or exit.
+A `return` is allowed: it means the end of this script, returning to the caller. It is `exit`
+that is forbidden, because it terminates keneric by skipping `EndOfScript`, thereby losing the
+log messages and the empty-thumbnail cleanup.
 A script that has created the thumbnail must have exported it to **${ExportPicture}** and done a **ThumbCreated=1** in order to terminate the keneric script.
