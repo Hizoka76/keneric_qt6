@@ -1,0 +1,26 @@
+#!/bin/bash
+
+##############################
+## Version 0.5 - 2026/08/17 ##
+##############################
+# Ce script est chargé pour TOUS les mimetypes application/*, y compris
+# application/octet-stream quand le type n'est pas reconnu : on ne se fie donc pas au
+# mimetype mais au contenu.
+# Rien ne doit suivre le source : un return du script partagé rendrait la main ici.
+
+# Les mkv ont un EBML magique qui permet d'être sûr que ce sont des mkv/webm
+Magic=$(od -An -N4 -tx1 -- "${FullName}" 2>/dev/null)
+Magic=${Magic// /}
+
+if [[ ${Magic} != "1a45dfa3" ]]
+then
+    LogFileMessage "EBML signature not corresponding."
+    return 0
+fi
+
+if [[ -e "${ExecFolder}/Shared/mkv-cover" ]]
+then
+    source "${ExecFolder}/Shared/mkv-cover"
+else
+    LogFileMessage "Shared/mkv-cover not found."
+fi
