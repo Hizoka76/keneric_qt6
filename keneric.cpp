@@ -18,6 +18,10 @@
 // https://specifications.freedesktop.org/thumbnail-spec/thumbnail-spec-latest.html
 
 
+// v26-08-16 by Terence Belleguic
+//  Fix: QFile::remove(protoThumbnail) sorti de la branche !previewImage.isNull(),
+//       la vignette temporaire est supprimée quel que soit le résultat du chargement
+
 // v24-04-06 by Terence Belleguic
 //  Added: DebugMode
 
