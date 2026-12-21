@@ -1,0 +1,167 @@
+#!/bin/bash
+
+##############################
+## Version 0.1 - 2026/12/21 ##
+##############################
+# Compilation et installation d'une libKF6KIOGui patchée pour les vignettes de dossiers.
+#
+# Depuis KIO 6.33, FilePreviewJob dessine lui-même l'icône de dossier du thème sous la vignette
+# de TOUT plugin gérant inode/directory :
+#  - avec le cache (cas de Dolphin), la vignette est remplacée par une image vide => échec ;
+#  - sans le cache, l'icône du thème apparaît autour de l'image du plugin.
+# Le patch réserve ce mode au seul plugin directorythumbnail, comme avant pour les autres.
+#
+# Utilisation :
+#  kio-patch.sh               Compile et installe la bibliothèque patchée (sudo pour l'installation)
+#  kio-patch.sh --build-only  Compile seulement, la bibliothèque reste dans le dossier de travail
+#  kio-patch.sh --restore     Remet la bibliothèque d'origine sauvegardée
+#
+# À relancer après chaque mise à jour de kf6-kio, tant que KDE n'a pas intégré la correction.
+
+
+# Arrêt à la première erreur, y compris dans les pipes
+set -o pipefail
+
+# Dossier du script, pour retrouver le patch
+ScriptFolder="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+PatchFile="${ScriptFolder}/kio-folder-thumbnails.patch"
+
+# Action demandée
+Action="${1:-install}"
+case "${Action}" in
+    install|--build-only|--restore) ;;
+    *) echo "Usage: ${0##*/} [--build-only|--restore]"; exit 1 ;;
+esac
+
+
+#################
+## Fonctions ##
+#################
+function Error
+{
+    echo -e "\e[1;31m${1}\e[0m" >&2
+    exit 1
+}
+
+function Info
+{
+    echo -e "\n\e[1;34m${1}\e[0m"
+}
+
+
+#################################
+## Bibliothèque du système ##
+#################################
+# Version de kf6-kio installée, sans le suffixe de la distribution : 6.33.0-0zneon+... => 6.33.0
+PackageVersion=$(dpkg-query -W -f='${Version}' kf6-kio 2>/dev/null) || Error "The kf6-kio package is not installed."
+KioVersion="${PackageVersion%%-*}"
+KioVersion="${KioVersion#*:}"
+
+# Bibliothèque installée par le paquet
+SystemLib=$(dpkg -L kf6-kio | grep -m1 "/libKF6KIOGui\.so\.${KioVersion}$")
+[[ -f "${SystemLib}" ]] || Error "libKF6KIOGui.so.${KioVersion} not found in the kf6-kio package."
+
+# Sauvegarde de la bibliothèque d'origine
+BackupLib="${SystemLib}.orig"
+
+echo "kf6-kio version : ${PackageVersion} (KIO ${KioVersion})"
+echo "System library  : ${SystemLib}"
+
+
+#######################
+## Restauration ##
+#######################
+if [[ "${Action}" == "--restore" ]]
+then
+    [[ -f "${BackupLib}" ]] || Error "No backup found (${BackupLib}). Use 'sudo apt reinstall kf6-kio' instead."
+
+    Info "Restoring the original library..."
+    sudo install -m 644 "${BackupLib}" "${SystemLib}" && sudo rm "${BackupLib}" || Error "Restoration failed."
+
+    echo "Done. Restart Dolphin (killall dolphin) or your session to use it."
+    exit 0
+fi
+
+
+##########################
+## Dossier de travail ##
+##########################
+# Hors du dépôt git, supprimé en fin de script sauf en --build-only
+WorkFolder="${TMPDIR:-/tmp}/keneric-kio-patch-${KioVersion}"
+rm -rf "${WorkFolder}"
+mkdir -p "${WorkFolder}" || Error "Cannot create ${WorkFolder}."
+
+[[ "${Action}" != "--build-only" ]] && trap 'rm -rf "${WorkFolder}"' EXIT
+
+
+###################
+## Sources ##
+###################
+Info "Downloading the KIO ${KioVersion} sources..."
+git clone -q -c advice.detachedHead=false --depth 1 --branch "v${KioVersion}" \
+    https://invent.kde.org/frameworks/kio.git "${WorkFolder}/src" || Error "Cannot download the v${KioVersion} sources."
+
+Info "Applying the patch..."
+# Si le patch ne s'applique plus : KDE a corrigé le bug ou modifié ce code, il faut vérifier
+if ! git -C "${WorkFolder}/src" apply --check "${PatchFile}" 2>/dev/null
+then
+    if git -C "${WorkFolder}/src" apply --check --reverse "${PatchFile}" 2>/dev/null
+    then
+        Error "KIO ${KioVersion} already contains this fix, the patch is no longer needed."
+    fi
+    Error "The patch does not apply to KIO ${KioVersion}: the code has changed, the patch must be updated."
+fi
+git -C "${WorkFolder}/src" apply "${PatchFile}" || Error "Cannot apply the patch."
+
+
+######################
+## Compilation ##
+######################
+# Seule KIOGui est utile : pas d'outils de doc ni de worker d'aide (libxml2/libxslt non requis)
+# Dépendance de compilation souvent absente : kf6-kded-dev
+Info "Configuring..."
+cmake -S "${WorkFolder}/src" -B "${WorkFolder}/build" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DKIOGUI_ONLY=ON \
+    -DBUILD_TESTING=OFF \
+    -DBUILD_DESIGNERPLUGIN=OFF \
+    -DBUILD_QCH=OFF \
+    -DCMAKE_DISABLE_FIND_PACKAGE_KF6DocTools=ON > "${WorkFolder}/cmake.log" 2>&1 \
+    || Error "Configuration failed, see ${WorkFolder}/cmake.log (missing package? e.g. kf6-kded-dev)."
+
+Info "Building libKF6KIOGui (a few minutes)..."
+cmake --build "${WorkFolder}/build" --target KF6KIOGui -j"$(nproc)" > "${WorkFolder}/build.log" 2>&1 \
+    || Error "Build failed, see ${WorkFolder}/build.log."
+
+BuiltLib="${WorkFolder}/build/bin/libKF6KIOGui.so.${KioVersion}"
+[[ -f "${BuiltLib}" ]] || Error "Built library not found: ${BuiltLib}."
+
+# Suppression des symboles de débogage pour retrouver une taille normale
+strip --strip-unneeded "${BuiltLib}" || Error "strip failed."
+
+if [[ "${Action}" == "--build-only" ]]
+then
+    echo -e "\nPatched library: ${BuiltLib}"
+    echo "Test without installing: LD_LIBRARY_PATH=${BuiltLib%/*} dolphin"
+    exit 0
+fi
+
+
+######################
+## Installation ##
+######################
+Info "Installing (sudo)..."
+
+# La sauvegarde n'est faite qu'une fois : relancer le script ne doit pas écraser l'original
+if [[ ! -f "${BackupLib}" ]]
+then
+    sudo cp -a "${SystemLib}" "${BackupLib}" || Error "Cannot back up ${SystemLib}."
+    echo "Original library saved: ${BackupLib}"
+fi
+
+# install crée un nouveau fichier : les programmes en cours gardent l'ancienne version en mémoire
+sudo install -m 644 "${BuiltLib}" "${SystemLib}" || Error "Installation failed."
+
+echo -e "\nDone. Restart Dolphin (killall dolphin) or your session to use the patched library."
+echo "A kf6-kio update will restore the original library: run this script again if the bug is not fixed upstream."

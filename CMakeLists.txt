@@ -61,18 +61,19 @@ install(DIRECTORY Script/
 install(PROGRAMS Script/keneric
         DESTINATION /usr/share/keneric)
 
-# Installation des scripts des services, en 755
-install(DIRECTORY Services/Scripts/
-        DESTINATION /usr/local/bin
-        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-                         GROUP_READ GROUP_EXECUTE
-                         WORLD_READ WORLD_EXECUTE
-        FILES_MATCHING PATTERN "*")
+# Chaque service a son dossier Services/<Service>/ : ses scripts keneric-* et son .desktop
+# y sont regroupés, mais s'installent à plat dans leurs dossiers respectifs
+file(GLOB KENERIC_SERVICE_SCRIPTS CONFIGURE_DEPENDS Services/*/keneric-*)
+list(FILTER KENERIC_SERVICE_SCRIPTS EXCLUDE REGEX "\\.desktop$")
+file(GLOB KENERIC_SERVICE_MENUS CONFIGURE_DEPENDS Services/*/*.desktop)
 
-# Installation des menu services
-install(DIRECTORY Services/Desktop/
-        DESTINATION /usr/share/kio/servicemenus
-        FILES_MATCHING PATTERN "*")
+# Installation des scripts des services, en 755
+install(PROGRAMS ${KENERIC_SERVICE_SCRIPTS}
+        DESTINATION /usr/local/bin)
+
+# Installation des menu services, en 755 : KDE6 exige qu'ils soient exécutables
+install(PROGRAMS ${KENERIC_SERVICE_MENUS}
+        DESTINATION /usr/share/kio/servicemenus)
 
 # Installation du fichier de config
 install(FILES conf/keneric.conf
