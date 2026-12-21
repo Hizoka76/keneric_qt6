@@ -101,6 +101,16 @@ Des services menus sont proposés, ils sont en liens avec **keneric.so**.
 Toutes les informations sont dans le [dossier Services](Services).
 
 
+### KioPatch (KDE Frameworks 6.33 et plus) :
+Depuis **KIO 6.33** (KDE Gear 26.12), les vignettes de dossiers de **keneric** ne fonctionnent plus : une vignette de dossier générée ou régénérée est remplacée par l'icône de dossier par défaut, les anciennes vignettes du cache restent visibles. Les vignettes des fichiers ne sont pas concernées.
+
+Le problème vient de KIO et non de keneric : KIO dessine maintenant lui-même l'icône de dossier sous la vignette de tout plugin gérant les dossiers, ce qui fait échouer la vignette quand elle doit être mise en cache.
+
+En attendant une correction de KDE, le dossier **KioPatch** propose un patch de KIO et un script **kio-patch.sh** qui compile et installe la bibliothèque **libKF6KIOGui** corrigée (à relancer après chaque mise à jour de kf6-kio).
+
+Toutes les informations sont dans le [dossier KioPatch](KioPatch).
+
+
 ## English version:
 This new version for KDE6 follows on from <a href="https://github.com/Hizoka76/keneric">keneric</a>, which worked for KDE5.
 
@@ -200,3 +210,13 @@ All information and examples of rendering are in the [config folder](config).
 Menu services are available, linked to **keneric.so**.
 
 All information is in the [Services folder](Services).
+
+
+### KioPatch (KDE Frameworks 6.33 and later):
+Since **KIO 6.33** (KDE Gear 26.12), **keneric** folder thumbnails no longer work: a folder thumbnail that is generated or regenerated is replaced by the default folder icon, while old thumbnails from the cache are still displayed. File thumbnails are not affected.
+
+The problem comes from KIO, not from keneric: KIO now draws the folder icon itself under the thumbnail of any plugin handling folders, which makes the thumbnail fail when it has to be cached.
+
+Until KDE fixes it, the **KioPatch** folder provides a KIO patch and a **kio-patch.sh** script that builds and installs the fixed **libKF6KIOGui** library (to run again after each kf6-kio update).
+
+All information is in the [KioPatch folder](KioPatch).
