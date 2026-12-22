@@ -1,7 +1,7 @@
 #!/bin/bash
 
 ##############################
-## Version 0.1 - 2026/12/21 ##
+## Version 0.2 - 2026/12/22 ##
 ##############################
 # Compilation et installation d'une libKF6KIOGui patchée pour les vignettes de dossiers.
 #
@@ -48,6 +48,26 @@ function Info
     echo -e "\n\e[1;34m${1}\e[0m"
 }
 
+# Déplace la sauvegarde de la version 0.1 hors du dossier des bibliothèques
+function MoveOldBackup
+{
+    [[ -f "${OldBackupLib}" ]] || return 0
+
+    sudo mkdir -p "${BackupFolder}" && sudo mv "${OldBackupLib}" "${BackupLib}" \
+        || Error "Cannot move ${OldBackupLib} to ${BackupFolder}."
+    echo "Old backup moved: ${BackupLib}"
+}
+
+# Met à jour le lien libKF6KIOGui.so.6 et vérifie qu'il désigne bien la bibliothèque du système
+function UpdateLink
+{
+    sudo ldconfig || Error "ldconfig failed."
+
+    local Link="${SystemLib%/*}/libKF6KIOGui.so.6"
+    [[ "$(readlink -f "${Link}")" == "$(readlink -f "${SystemLib}")" ]] \
+        || Error "${Link} points to $(readlink -f "${Link}") instead of ${SystemLib}."
+}
+
 
 #################################
 ## Bibliothèque du système ##
@@ -61,8 +81,13 @@ KioVersion="${KioVersion#*:}"
 SystemLib=$(dpkg -L kf6-kio | grep -m1 "/libKF6KIOGui\.so\.${KioVersion}$")
 [[ -f "${SystemLib}" ]] || Error "libKF6KIOGui.so.${KioVersion} not found in the kf6-kio package."
 
-# Sauvegarde de la bibliothèque d'origine
-BackupLib="${SystemLib}.orig"
+# Sauvegarde de la bibliothèque d'origine, surtout PAS dans le dossier des bibliothèques :
+# ldconfig y ferait pointer libKF6KIOGui.so.6 sur la sauvegarde (.orig est vu comme plus récent)
+BackupFolder="/var/backups/keneric-kio-patch"
+BackupLib="${BackupFolder}/${SystemLib##*/}"
+
+# Emplacement de la sauvegarde de la version 0.1 du script, à déplacer
+OldBackupLib="${SystemLib}.orig"
 
 echo "kf6-kio version : ${PackageVersion} (KIO ${KioVersion})"
 echo "System library  : ${SystemLib}"
@@ -73,10 +98,12 @@ echo "System library  : ${SystemLib}"
 #######################
 if [[ "${Action}" == "--restore" ]]
 then
+    MoveOldBackup
     [[ -f "${BackupLib}" ]] || Error "No backup found (${BackupLib}). Use 'sudo apt reinstall kf6-kio' instead."
 
     Info "Restoring the original library..."
     sudo install -m 644 "${BackupLib}" "${SystemLib}" && sudo rm "${BackupLib}" || Error "Restoration failed."
+    UpdateLink
 
     echo "Done. Restart Dolphin (killall dolphin) or your session to use it."
     exit 0
@@ -118,11 +145,13 @@ git -C "${WorkFolder}/src" apply "${PatchFile}" || Error "Cannot apply the patch
 ## Compilation ##
 ######################
 # Seule KIOGui est utile : pas d'outils de doc ni de worker d'aide (libxml2/libxslt non requis)
+# SKIP_RPATH : sinon la bibliothèque installée chercherait ses dépendances dans le dossier de travail
 # Dépendance de compilation souvent absente : kf6-kded-dev
 Info "Configuring..."
 cmake -S "${WorkFolder}/src" -B "${WorkFolder}/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_SKIP_RPATH=ON \
     -DKIOGUI_ONLY=ON \
     -DBUILD_TESTING=OFF \
     -DBUILD_DESIGNERPLUGIN=OFF \
@@ -153,15 +182,18 @@ fi
 ######################
 Info "Installing (sudo)..."
 
+MoveOldBackup
+
 # La sauvegarde n'est faite qu'une fois : relancer le script ne doit pas écraser l'original
 if [[ ! -f "${BackupLib}" ]]
 then
-    sudo cp -a "${SystemLib}" "${BackupLib}" || Error "Cannot back up ${SystemLib}."
+    sudo mkdir -p "${BackupFolder}" && sudo cp -a "${SystemLib}" "${BackupLib}" || Error "Cannot back up ${SystemLib}."
     echo "Original library saved: ${BackupLib}"
 fi
 
 # install crée un nouveau fichier : les programmes en cours gardent l'ancienne version en mémoire
 sudo install -m 644 "${BuiltLib}" "${SystemLib}" || Error "Installation failed."
+UpdateLink
 
 echo -e "\nDone. Restart Dolphin (killall dolphin) or your session to use the patched library."
 echo "A kf6-kio update will restore the original library: run this script again if the bug is not fixed upstream."

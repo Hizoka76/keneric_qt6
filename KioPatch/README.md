@@ -17,7 +17,7 @@ Le patch `kio-folder-thumbnails.patch` réserve ce mode au seul `directorythumbn
 ./kio-patch.sh --restore     # Remet la bibliothèque d'origine
 ```
 
-Le script détecte la version de `kf6-kio` installée, télécharge les sources de KIO correspondantes dans un dossier temporaire, applique le patch, compile uniquement `libKF6KIOGui`, sauvegarde la bibliothèque d'origine (`.orig`) et la remplace.
+Le script détecte la version de `kf6-kio` installée, télécharge les sources de KIO correspondantes dans un dossier temporaire, applique le patch, compile uniquement `libKF6KIOGui`, sauvegarde la bibliothèque d'origine (dans `/var/backups/keneric-kio-patch`) et la remplace.
 
 Il faut ensuite relancer Dolphin (`killall dolphin`) ou la session.
 
@@ -47,7 +47,7 @@ The `kio-folder-thumbnails.patch` patch restricts this mode to `directorythumbna
 ./kio-patch.sh --restore     # Restores the original library
 ```
 
-The script detects the installed `kf6-kio` version, downloads the matching KIO sources to a temporary folder, applies the patch, builds only `libKF6KIOGui`, backs up the original library (`.orig`) and replaces it.
+The script detects the installed `kf6-kio` version, downloads the matching KIO sources to a temporary folder, applies the patch, builds only `libKF6KIOGui`, backs up the original library (to `/var/backups/keneric-kio-patch`) and replaces it.
 
 Then restart Dolphin (`killall dolphin`) or the session.
 
