@@ -15,11 +15,14 @@ Le patch `kio-folder-thumbnails.patch` réserve ce mode au seul `directorythumbn
 ./kio-patch.sh               # Compile et installe la bibliothèque patchée (demande sudo)
 ./kio-patch.sh --build-only  # Compile seulement, pour tester : LD_LIBRARY_PATH=<dossier> dolphin
 ./kio-patch.sh --restore     # Remet la bibliothèque d'origine
+./kio-patch.sh --check       # Vérifie si le patch est en place (sans sudo ni réseau)
 ```
 
 Le script détecte la version de `kf6-kio` installée, télécharge les sources de KIO correspondantes dans un dossier temporaire, applique le patch, compile uniquement `libKF6KIOGui`, sauvegarde la bibliothèque d'origine (dans `/var/backups/keneric-kio-patch`) et la remplace.
 
 Il faut ensuite relancer Dolphin (`killall dolphin`) ou la session.
+
+Codes retour de `--check`, pour l'utiliser dans un script : `0` rien à faire, `1` patch à (ré)installer, `2` vérification impossible.
 
 Dépendance de compilation souvent absente : `kf6-kded-dev`.
 
@@ -45,11 +48,14 @@ The `kio-folder-thumbnails.patch` patch restricts this mode to `directorythumbna
 ./kio-patch.sh               # Builds and installs the patched library (asks for sudo)
 ./kio-patch.sh --build-only  # Builds only, to test: LD_LIBRARY_PATH=<folder> dolphin
 ./kio-patch.sh --restore     # Restores the original library
+./kio-patch.sh --check       # Checks whether the patch is in place (no sudo, no network)
 ```
 
 The script detects the installed `kf6-kio` version, downloads the matching KIO sources to a temporary folder, applies the patch, builds only `libKF6KIOGui`, backs up the original library (to `/var/backups/keneric-kio-patch`) and replaces it.
 
 Then restart Dolphin (`killall dolphin`) or the session.
+
+`--check` exit codes, for use in a script: `0` nothing to do, `1` patch to be (re)installed, `2` check not possible.
 
 Build dependency often missing: `kf6-kded-dev`.
 

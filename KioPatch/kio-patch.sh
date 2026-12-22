@@ -1,7 +1,7 @@
 #!/bin/bash
 
 ##############################
-## Version 0.2 - 2026/12/22 ##
+## Version 0.3 - 2026/12/22 ##
 ##############################
 # Compilation et installation d'une libKF6KIOGui patchée pour les vignettes de dossiers.
 #
@@ -15,6 +15,8 @@
 #  kio-patch.sh               Compile et installe la bibliothèque patchée (sudo pour l'installation)
 #  kio-patch.sh --build-only  Compile seulement, la bibliothèque reste dans le dossier de travail
 #  kio-patch.sh --restore     Remet la bibliothèque d'origine sauvegardée
+#  kio-patch.sh --check       Vérifie si le patch est en place, sans sudo ni réseau. Code retour :
+#                             0 = rien à faire, 1 = patch à (ré)installer, 2 = vérification impossible
 #
 # À relancer après chaque mise à jour de kf6-kio, tant que KDE n'a pas intégré la correction.
 
@@ -29,9 +31,13 @@ PatchFile="${ScriptFolder}/kio-folder-thumbnails.patch"
 # Action demandée
 Action="${1:-install}"
 case "${Action}" in
-    install|--build-only|--restore) ;;
-    *) echo "Usage: ${0##*/} [--build-only|--restore]"; exit 1 ;;
+    install|--build-only|--restore|--check) ;;
+    *) echo "Usage: ${0##*/} [--build-only|--restore|--check]"; exit 2 ;;
 esac
+
+# Code retour des erreurs : avec --check, 1 est réservé au patch à réinstaller
+ErrorCode=1
+[[ "${Action}" == "--check" ]] && ErrorCode=2
 
 
 #################
@@ -40,7 +46,7 @@ esac
 function Error
 {
     echo -e "\e[1;31m${1}\e[0m" >&2
-    exit 1
+    exit "${ErrorCode}"
 }
 
 function Info
@@ -58,14 +64,18 @@ function MoveOldBackup
     echo "Old backup moved: ${BackupLib}"
 }
 
+# Le lien utilisé par les programmes doit désigner la bibliothèque du système
+function LinkIsCorrect
+{
+    [[ "$(readlink -f "${SystemLink}")" == "$(readlink -f "${SystemLib}")" ]]
+}
+
 # Met à jour le lien libKF6KIOGui.so.6 et vérifie qu'il désigne bien la bibliothèque du système
 function UpdateLink
 {
     sudo ldconfig || Error "ldconfig failed."
 
-    local Link="${SystemLib%/*}/libKF6KIOGui.so.6"
-    [[ "$(readlink -f "${Link}")" == "$(readlink -f "${SystemLib}")" ]] \
-        || Error "${Link} points to $(readlink -f "${Link}") instead of ${SystemLib}."
+    LinkIsCorrect || Error "${SystemLink} points to $(readlink -f "${SystemLink}") instead of ${SystemLib}."
 }
 
 
@@ -81,6 +91,9 @@ KioVersion="${KioVersion#*:}"
 SystemLib=$(dpkg -L kf6-kio | grep -m1 "/libKF6KIOGui\.so\.${KioVersion}$")
 [[ -f "${SystemLib}" ]] || Error "libKF6KIOGui.so.${KioVersion} not found in the kf6-kio package."
 
+# Lien chargé par les programmes
+SystemLink="${SystemLib%/*}/libKF6KIOGui.so.6"
+
 # Sauvegarde de la bibliothèque d'origine, surtout PAS dans le dossier des bibliothèques :
 # ldconfig y ferait pointer libKF6KIOGui.so.6 sur la sauvegarde (.orig est vu comme plus récent)
 BackupFolder="/var/backups/keneric-kio-patch"
@@ -91,6 +104,42 @@ OldBackupLib="${SystemLib}.orig"
 
 echo "kf6-kio version : ${PackageVersion} (KIO ${KioVersion})"
 echo "System library  : ${SystemLib}"
+
+
+#######################
+## Vérification ##
+#######################
+if [[ "${Action}" == "--check" ]]
+then
+    # Le bug n'existe que depuis KIO 6.33
+    if dpkg --compare-versions "${KioVersion}" lt 6.33
+    then
+        echo "OK: KIO ${KioVersion} does not need the patch."
+        exit 0
+    fi
+
+    # Somme de contrôle de la bibliothèque fournie par le paquet
+    PackageSum=$(dpkg-query --control-show kf6-kio md5sums | awk -v Lib="${SystemLib#/}" '$2 == Lib { print $1 }')
+    SystemSum=$(md5sum < "${SystemLib}") || Error "Cannot read ${SystemLib}."
+    SystemSum="${SystemSum%% *}"
+    [[ -n "${PackageSum}" ]] || Error "No checksum for ${SystemLib} in the kf6-kio package."
+
+    # Bibliothèque identique à celle du paquet : une mise à jour a écrasé le patch
+    if [[ "${SystemSum}" == "${PackageSum}" ]]
+    then
+        echo "Patch needed: the original library is installed."
+        exit 1
+    fi
+
+    if ! LinkIsCorrect
+    then
+        echo "Patch needed: ${SystemLink} does not point to the patched library."
+        exit 1
+    fi
+
+    echo "OK: the patched library is in use."
+    exit 0
+fi
 
 
 #######################
