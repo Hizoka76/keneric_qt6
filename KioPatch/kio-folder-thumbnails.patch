@@ -1,39 +1,76 @@
+Source: https://invent.kde.org/frameworks/kio/-/merge_requests/2648 (commit 297905de, src/gui only)
+Author: Méven Car - BUG: 530703
+
 diff --git a/src/gui/filepreviewjob.cpp b/src/gui/filepreviewjob.cpp
-index 1cb4a28..60fccb0 100644
+index 1cb4a28..8fc7e3b 100644
 --- a/src/gui/filepreviewjob.cpp
 +++ b/src/gui/filepreviewjob.cpp
-@@ -103,6 +103,14 @@ static bool isRawFolderThumbCapableWorker()
+@@ -97,8 +97,13 @@ static void removeLocalCopy(const QString &path, [[maybe_unused]] int attemptsLe
+ // Remove check once kio-extras version with a capable thumbnail worker can be surely assumed on all systems
+ // First version is part of Gear 26.12
+ // Small disadvantage: KProtocolInfo is cached for process runtime, won't notice when worker is updated
+-static bool isRawFolderThumbCapableWorker()
++bool FilePreviewJob::isRawFolderThumbCapableWorker()
+ {
++#ifdef BUILD_TESTING
++    if (s_rawFolderThumbCapableWorkerForTesting) {
++        return *s_rawFolderThumbCapableWorkerForTesting;
++    }
++#endif
+     static const bool isCapable = KProtocolInfo::capabilities(QStringLiteral("thumbnail")).contains(QLatin1StringView("SupportsProvidedFolderIcon"));
      return isCapable;
  }
- 
-+// Only the directorythumbnail plugin, handled by the thumbnail worker itself, knows how to render
-+// raw folder contents without the folder icon. Any other plugin handling inode/directory renders
-+// the complete folder appearance, so its image must be used as is, like before.
-+static bool usesRawFolderThumbnail(const KFileItem &item, const KPluginMetaData &plugin)
-+{
-+    return isRawFolderThumbCapableWorker() && item.isDir() && plugin.pluginId() == QLatin1String("directorythumbnail");
-+}
-+
- FilePreviewJob::FilePreviewJob(const KFileItem &fileItem, int parentDirDeviceId, const PreviewOptions &options, const PreviewSetupData &setupData)
-     : m_fileItem(fileItem)
-     , m_parentDirDeviceId(parentDirDeviceId)
-@@ -610,7 +618,9 @@ void FilePreviewJob::createThumbnail(const QString &pixPath)
+@@ -610,8 +615,7 @@ void FilePreviewJob::createThumbnail(const QString &pixPath)
      int thumb_height = m_options.size.height();
      if (save) {
          thumb_width = thumb_height = m_cacheSize;
 -    } else if (isRawFolderThumbCapableWorker() && m_fileItem.isDir()) {
-+    }
-+    // Also needed when the thumbnail is saved: the worker then renders no folder background either
-+    if (usesRawFolderThumbnail(m_fileItem, m_plugin)) {
-         // request raw content preview without folder background, in case the worker supports it
+-        // request raw content preview without folder background, in case the worker supports it
++    } else if (isRawFolderThumbCapableWorker() && m_fileItem.isDir() && m_plugin.pluginId() == QLatin1String("directorythumbnail")) {
          // first prepare folder icon locally, needs to be done in advance to know the icon dimension
          const int extent = qMin(thumb_width, thumb_height);
-@@ -695,7 +705,7 @@ void FilePreviewJob::slotThumbData(KIO::Job *job, const QByteArray &data)
+         m_folderPreviewBaseLayer = QIcon::fromTheme(m_fileItem.iconName()).pixmap(QSize(extent, extent), m_options.devicePixelRatio).toImage();
+@@ -695,7 +699,7 @@ void FilePreviewJob::slotThumbData(KIO::Job *job, const QByteArray &data)
      }
  
      // compose folder thumbnail by blitting the raw content preview onto the folder
 -    if (isRawFolderThumbCapableWorker() && m_fileItem.isDir()) {
-+    if (usesRawFolderThumbnail(m_fileItem, m_plugin) && !m_folderPreviewBaseLayer.isNull()) {
++    if (!m_folderPreviewBaseLayer.isNull()) {
          QPainter p;
          p.begin(&m_folderPreviewBaseLayer);
          p.drawImage(0, 0, thumb);
+diff --git a/src/gui/filepreviewjob.h b/src/gui/filepreviewjob.h
+index 8a848eb..d29d624 100644
+--- a/src/gui/filepreviewjob.h
++++ b/src/gui/filepreviewjob.h
+@@ -16,6 +16,7 @@
+ #include <QSize>
+ #include <kfileitem.h>
+ #include <kio/job.h>
++#include <optional>
+ 
+ class QTimer;
+ class FilePreviewJobTest;
+@@ -51,7 +52,7 @@ struct PreviewSetupData {
+     QStringList enabledPluginIds;
+ };
+ 
+-class SHM
++class KIOGUI_TEST_EXPORT SHM
+ {
+ public:
+     SHM(int id, uchar *address);
+@@ -128,6 +129,13 @@ protected:
+ private:
+     friend class ::FilePreviewJobTest;
+ 
++    // Whether the thumbnail worker returns the folder content alone, without the folder icon
++    static bool isRawFolderThumbCapableWorker();
++#ifdef BUILD_TESTING
++    // Replaces the capability that the installed thumbnail worker declares, while set
++    static inline std::optional<bool> s_rawFolderThumbCapableWorkerForTesting;
++#endif
++
+     enum CachePolicy {
+         Prevent,
+         Allow,

@@ -8,7 +8,7 @@ Depuis **KIO 6.33** (KDE Gear 26.12), les vignettes de dossiers produites par **
 
 KIO dessine désormais lui-même l'icône de dossier sous la vignette de **tout** plugin gérant `inode/directory`, alors que seul le plugin `directorythumbnail` de KDE sait produire une image prévue pour ça.
 
-Le patch `kio-folder-thumbnails.patch` réserve ce mode au seul `directorythumbnail` : les autres plugins retrouvent le comportement d'avant 6.33. Il ne modifie que `src/gui/filepreviewjob.cpp`, donc la seule bibliothèque `libKF6KIOGui`.
+Le patch `kio-folder-thumbnails.patch` réserve ce mode au seul `directorythumbnail` : les autres plugins retrouvent le comportement d'avant 6.33. Il reprend la [correction proposée par KDE](https://invent.kde.org/frameworks/kio/-/merge_requests/2648) et ne modifie que `src/gui/filepreviewjob.cpp` et `.h`, donc la seule bibliothèque `libKF6KIOGui`.
 
 ### Utilisation :
 ```
@@ -41,7 +41,7 @@ Since **KIO 6.33** (KDE Gear 26.12), folder thumbnails produced by **keneric** n
 
 KIO now draws the folder icon itself under the thumbnail of **any** plugin handling `inode/directory`, while only KDE's `directorythumbnail` plugin produces an image meant for that.
 
-The `kio-folder-thumbnails.patch` patch restricts this mode to `directorythumbnail`: other plugins get the pre-6.33 behaviour back. It only changes `src/gui/filepreviewjob.cpp`, hence only the `libKF6KIOGui` library.
+The `kio-folder-thumbnails.patch` patch restricts this mode to `directorythumbnail`: other plugins get the pre-6.33 behaviour back. It comes from the [fix proposed by KDE](https://invent.kde.org/frameworks/kio/-/merge_requests/2648) and only changes `src/gui/filepreviewjob.cpp` and `.h`, hence only the `libKF6KIOGui` library.
 
 ### Usage:
 ```
